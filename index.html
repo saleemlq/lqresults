@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Analytics | Pro</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        
+        :root { --bg: #09090b; --sidebar-bg: #121214; --accent: #3b82f6; --border: #27272a; --success: #22c55e; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: #e4e4e7; height: 100vh; overflow: hidden; display: flex; }
+        
+        .sidebar { width: 340px; background: var(--sidebar-bg); border-right: 1px solid var(--border); transition: 0.4s ease; flex-shrink: 0; z-index: 20; }
+        .sidebar.closed { margin-left: -340px; }
+        .nav-item { position: relative; }
+        .nav-popup { display: none; position: absolute; left: 95%; top: 10px; background: #1c1c1f; border: 1px solid var(--border); border-radius: 12px; padding: 10px; z-index: 100; width: 200px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .nav-item:hover .nav-popup { display: block; }
+
+        .main-content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+        .data-row { display: grid; grid-template-columns: 200px 1fr 80px; align-items: center; gap: 2rem; padding: 0.85rem 1.5rem; border-bottom: 1px solid var(--border); cursor: pointer; transition: 0.2s; }
+        .data-row:hover { background: #131316; }
+        .data-row.active { background: #18181b; box-shadow: inset 4px 0 0 var(--accent); }
+
+        .icon-success { color: var(--success); background: rgba(34, 197, 94, 0.1); }
+        .icon-warn { color: #f59e0b; background: rgba(245, 158, 11, 0.1); }
+
+        /* Unified Modal */
+        .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(8px); z-index: 200; align-items: center; justify-content: center; }
+        .modal-bg.active { display: flex; }
+        .modal-card { background: #18181b; border: 1px solid var(--border); border-radius: 24px; max-width: 440px; width: 90%; }
+
+        .inspector { width: 360px; border-left: 1px solid var(--border); background: var(--sidebar-bg); padding: 2rem; flex-shrink: 0; overflow-y: auto; }
+        .q-text { font-size: 0.75rem; color: #71717a; text-transform: lowercase; }
+        .a-text { font-size: 1.5rem; font-weight: 800; text-transform: uppercase; line-height: 1.1; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        
+        input::placeholder { color: #3f3f46; }
+    </style>
+</head>
+<body>
+
+    <aside id="sidebar" class="sidebar flex flex-col">
+        <div class="p-6 border-b border-zinc-800 flex justify-between items-center">
+            <h2 class="text-xs font-black uppercase tracking-widest text-zinc-500">Quiz Collections</h2>
+            <button onclick="triggerAddModal()" class="w-8 h-8 flex items-center justify-center bg-zinc-800 hover:bg-blue-600 text-white rounded-full transition-all font-bold">+</button>
+        </div>
+        <div id="quizList" class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-1"></div>
+    </aside>
+
+    <div class="main-content">
+        <header class="p-6 flex justify-between items-center border-b border-zinc-800">
+            <div class="flex items-center">
+                <button onclick="document.getElementById('sidebar').classList.toggle('closed')" class="p-2 mr-4 hover:bg-zinc-800 rounded-lg">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                </button>
+                <h1 id="activeTitle" contenteditable="true" onblur="updateName(this.innerText)" class="text-2xl font-extrabold tracking-tight italic outline-none">No Quiz Selected</h1>
+                <button id="formStatusBtn" onclick="manualTriggerModal()" class="hidden ml-4 p-2 px-3 font-bold rounded-full transition-all text-[10px] uppercase tracking-widest"></button>
+            </div>
+            <div class="text-right">
+                <p class="text-[10px] uppercase font-black text-zinc-600 tracking-widest">Average Marks</p>
+                <span id="avgMarks" class="text-2xl font-black text-blue-500">0.0</span>
+            </div>
+        </header>
+        <div class="flex-1 overflow-y-auto no-scrollbar" id="gridBody">
+            <div id="emptyState" class="h-full flex flex-col items-center justify-center text-zinc-600">
+                <p class="text-lg font-medium">Add a sheet to start tracking</p>
+            </div>
+        </div>
+    </div>
+
+    <aside id="inspector" class="inspector no-scrollbar">
+        <div id="insInitial" class="h-full flex flex-col justify-center items-center text-zinc-700">
+            <p class="text-sm font-medium">Select a participant</p>
+        </div>
+        <div id="insContent" class="hidden">
+            <div class="mb-10 pb-6 border-b border-zinc-800">
+                <h2 id="insName" class="text-3xl font-black tracking-tighter">Name</h2>
+            </div>
+            <div id="ansList" class="space-y-10"></div>
+        </div>
+    </aside>
+
+    <div id="appModal" class="modal-bg">
+        <div class="modal-card p-8 shadow-2xl">
+            <h3 id="modalTitle" class="text-2xl font-bold mb-2"></h3>
+            <p id="modalDesc" class="text-zinc-400 text-sm mb-6 leading-relaxed"></p>
+            
+            <div id="modalInputArea" class="hidden mb-6">
+                <label id="inputLabel" class="text-[10px] uppercase font-bold text-zinc-500 block mb-2 tracking-widest">Input</label>
+                <input type="text" id="modalUrlInput" placeholder="https://..." 
+                       class="w-full bg-black border border-zinc-800 p-4 rounded-2xl text-sm outline-none focus:border-blue-500 transition-colors">
+            </div>
+
+            <div id="modalActions" class="flex flex-col gap-3"></div>
+            <button id="modalDismiss" onclick="closeModal()" class="w-full text-zinc-600 text-xs mt-6 hover:text-white transition">Dismiss</button>
+        </div>
+    </div>
+
+    <script>
+        // Version 16: Zero-Config Start (No built-in links)
+        let db = JSON.parse(localStorage.getItem('qz_v16')) || [];
+        let activeIdx = -1, currentData = [], dynamicKey = null;
+
+        function init() {
+            if (db.length === 0) {
+                // If totally empty, hide the sidebar dismiss button and force entry
+                document.getElementById('modalDismiss').classList.add('hidden');
+                triggerAddModal("Welcome", "To get started, please paste your Google Sheet results link.");
+            } else {
+                document.getElementById('modalDismiss').classList.remove('hidden');
+                load(0);
+            }
+            refreshSidebar();
+        }
+
+        function refreshSidebar() {
+            const list = document.getElementById('quizList');
+            if (db.length === 0) {
+                list.innerHTML = `<p class="text-zinc-600 text-[10px] uppercase p-4">No collections</p>`;
+                return;
+            }
+            list.innerHTML = db.map((q, i) => `
+                <div class="nav-item">
+                    <div class="p-4 rounded-xl text-sm font-bold cursor-pointer flex justify-between ${i===activeIdx?'bg-blue-600 text-white':'hover:bg-zinc-800 text-zinc-400'}" onclick="load(${i})">
+                        <span class="truncate">${q.name}</span>
+                        <button onclick="event.stopPropagation(); remove(${i})" class="ml-2 text-zinc-500 hover:text-white">×</button>
+                    </div>
+                    <div class="nav-popup">
+                        <button onclick="window.open('https://docs.google.com/spreadsheets/d/${q.id}')" class="w-full text-left p-2 hover:bg-zinc-700 rounded-lg text-xs mb-1">📂 View Results Sheet</button>
+                        ${q.form ? `<button onclick="window.open('${q.form}')" class="w-full text-left p-2 hover:bg-green-900/40 rounded-lg text-xs text-green-400">📝 Open Form</button>` : ''}
+                    </div>
+                </div>`).join('');
+        }
+
+        function triggerAddModal(title = "New Collection", desc = "Paste the URL of the Google Sheet containing your quiz responses.") {
+            document.getElementById('modalUrlInput').value = "";
+            document.getElementById('inputLabel').innerText = "Google Sheet Link";
+            showModal(title, desc, true, [{ text: "Add Collection", click: "processAddQuiz()" }]);
+        }
+
+        function processAddQuiz() {
+            const url = document.getElementById('modalUrlInput').value;
+            const idMatch = url?.match(/\/d\/(.+?)\//);
+            if (idMatch) {
+                db.push({ name: "Untitled Quiz", id: idMatch[1], form: "" });
+                localStorage.setItem('qz_v16', JSON.stringify(db));
+                activeIdx = db.length - 1;
+                document.getElementById('modalDismiss').classList.remove('hidden');
+                closeModal();
+                load(activeIdx);
+            } else {
+                alert("Please provide a valid Google Sheet URL.");
+            }
+        }
+
+        function load(i) {
+            if (!db[i]) return;
+            activeIdx = i;
+            document.getElementById('emptyState')?.classList.add('hidden');
+            document.getElementById('formStatusBtn').classList.remove('hidden');
+            document.getElementById('activeTitle').innerText = db[i].name;
+            refreshSidebar();
+            const s = document.createElement('script');
+            s.src = `https://docs.google.com/spreadsheets/d/${db[i].id}/gviz/tq?tqx=responseHandler:onData`;
+            document.body.appendChild(s);
+        }
+
+        window.onData = function(res) {
+            const rows = res.table.rows, h = res.table.cols.map(c => c.label);
+            dynamicKey = null;
+
+            for(let j = 0; j < rows.length; j++) {
+                if((rows[j].c[1]?.v || "").toString().toLowerCase() === "correct") {
+                    dynamicKey = { q1: rows[j].c[2]?.v || "", q2: rows[j].c[3]?.v || "" };
+                    break;
+                }
+            }
+
+            const hasForm = !!db[activeIdx].form;
+            const hasKey = !!dynamicKey;
+            updateStatusIcon(hasForm && hasKey);
+
+            if (!hasForm) {
+                document.getElementById('modalUrlInput').value = "";
+                document.getElementById('inputLabel').innerText = "Google Form Link";
+                showModal("Next Step", "Now add your Google Form link so you can easily submit your answer key.", true, [
+                    { text: "Save & Link Form", click: "saveForm()" }
+                ]);
+            }
+
+            currentData = rows.filter(r => (r.c[1]?.v || "").toString().toLowerCase() !== "correct")
+                .map(r => {
+                    const v = r.c.map(cell => cell ? (cell.v || cell.f || "") : "");
+                    let s = dynamicKey ? ((v[2] == dynamicKey.q1 ? 1 : 0) + (v[3] == dynamicKey.q2 ? 1 : 0)) : 0;
+                    return { name: v[1] || "Anon", score: s, q1: h[2], a1: v[2], q2: h[3], a2: v[3] };
+                }).sort((a,b) => b.score - a.score);
+
+            document.getElementById('avgMarks').innerText = (currentData.length > 0) ? (currentData.reduce((a,b)=>a+b.score,0)/currentData.length).toFixed(1) : "0.0";
+            renderGrid();
+        };
+
+        function renderGrid() {
+            const grid = document.getElementById('gridBody');
+            grid.innerHTML = currentData.map((s, i) => `
+                <div class="data-row" onclick="inspect(${i})">
+                    <span class="font-bold text-sm truncate">${s.name}</span>
+                    <div class="bg-zinc-900 h-1.5 rounded-full overflow-hidden"><div class="h-full bg-blue-500 transition-all duration-500" style="width:${(s.score/2)*100}%"></div></div>
+                    <span class="text-right font-black text-sm">${s.score}/2</span>
+                </div>`).join('');
+        }
+
+        function showModal(title, desc, showInput, actions) {
+            document.getElementById('modalTitle').innerText = title;
+            document.getElementById('modalDesc').innerText = desc;
+            document.getElementById('modalInputArea').classList.toggle('hidden', !showInput);
+            document.getElementById('modalActions').innerHTML = actions.map(a => 
+                `<button onclick="${a.click}" class="w-full bg-white text-black font-black py-4 rounded-2xl text-xs uppercase tracking-widest transition hover:bg-blue-500 hover:text-white">${a.text}</button>`
+            ).join('');
+            document.getElementById('appModal').classList.add('active');
+        }
+
+        function saveForm() {
+            const val = document.getElementById('modalUrlInput').value;
+            if(!val) return;
+            db[activeIdx].form = val;
+            localStorage.setItem('qz_v16', JSON.stringify(db));
+            closeModal();
+            load(activeIdx);
+        }
+
+        function manualTriggerModal() {
+            document.getElementById('modalUrlInput').value = db[activeIdx].form || "";
+            document.getElementById('inputLabel').innerText = "Form Link";
+            showModal("Settings", "Manage your links for this collection.", true, [
+                { text: "Update Link", click: "saveForm()" },
+                { text: "Submit Answer Key", click: `window.open('${db[activeIdx].form}')` }
+            ]);
+        }
+
+        function updateStatusIcon(allGood) {
+            const btn = document.getElementById('formStatusBtn');
+            btn.className = `ml-4 p-2 px-3 rounded-full transition-all ${allGood ? 'icon-success' : 'icon-warn'}`;
+            btn.innerText = allGood ? 'Active' : 'Missing Form Key';
+        }
+
+        function closeModal() { document.getElementById('appModal').classList.remove('active'); }
+        
+        function inspect(i) {
+            const s = currentData[i];
+            document.getElementById('insInitial').classList.add('hidden');
+            document.getElementById('insContent').classList.remove('hidden');
+            document.getElementById('insName').innerText = s.name;
+            const rb = (q, a, c) => `<div><p class="q-text mb-1">${q}</p><p class="a-text ${a==c?'text-blue-500':'text-red-500'}">${a || 'EMPTY'}</p>${a!=c?`<p class="text-[10px] mt-2 font-bold text-green-500">Key: ${c}</p>`:''}</div>`;
+            document.getElementById('ansList').innerHTML = rb(s.q1, s.a1, dynamicKey?.q1) + rb(s.q2, s.a2, dynamicKey?.q2);
+            document.querySelectorAll('.data-row').forEach((r, idx) => r.classList.toggle('active', idx === i));
+        }
+
+        function updateName(v) { if(activeIdx < 0) return; db[activeIdx].name = v; localStorage.setItem('qz_v16', JSON.stringify(db)); refreshSidebar(); }
+        function remove(i) { if(confirm("Delete this collection?")) { db.splice(i,1); localStorage.setItem('qz_v16', JSON.stringify(db)); location.reload(); }}
+
+        init();
+    </script>
+</body>
+</html>
